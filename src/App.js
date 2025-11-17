@@ -66,6 +66,12 @@ export default function App() {
   const [msg, setMsg] = useState("");
   const [status, setStatus] = useState("Disconnected");
 
+  // WebSocket states
+  const [ws, setWs] = useState(null);
+  const [wsStatus, setWsStatus] = useState("Disconnected");
+  const [wsUrl, setWsUrl] = useState("ws://localhost:8080");
+  const [wsData, setWsData] = useState("");
+
   // Parsed device info
   const [deviceInfo, setDeviceInfo] = useState({
     macId: "",
@@ -328,6 +334,7 @@ useEffect(() => {
 }, [status]);
 
 let uartBuffer = "";
+let wsBuffer = "";
 
 
   // Connect to UART
@@ -472,6 +479,66 @@ let uartBuffer = "";
     }
   };
 
+  // Connect to WebSocket
+  const connectWebSocket = () => {
+    try {
+      const websocket = new WebSocket(wsUrl);
+      setWs(websocket);
+      setWsStatus("Connecting");
+
+      websocket.onopen = () => {
+        setWsStatus("Connected");
+        console.log("WebSocket connected");
+      };
+
+      websocket.onmessage = (event) => {
+        const text = event.data;
+        console.log("Incoming WebSocket message:", text);
+        setWsData((prev) => prev + text);
+
+        wsBuffer += text;
+
+        // Extract complete messages like "*...#"
+        const regex = /\*[^#]*#/g;
+        let match;
+        while ((match = regex.exec(wsBuffer)) !== null) {
+          const line = match[0].trim();
+          parseDeviceInfo(line);
+        }
+
+        // Keep leftover after last #
+        const lastHash = wsBuffer.lastIndexOf("#");
+        if (lastHash >= 0) {
+          wsBuffer = wsBuffer.slice(lastHash + 1);
+        }
+      };
+
+      websocket.onclose = () => {
+        setWsStatus("Disconnected");
+        setWs(null);
+        console.log("WebSocket disconnected");
+      };
+
+      websocket.onerror = (error) => {
+        setWsStatus("Error");
+        console.error("WebSocket error:", error);
+      };
+    } catch (err) {
+      console.error("Error connecting to WebSocket:", err);
+      setWsStatus("Error");
+    }
+  };
+
+  // Disconnect WebSocket
+  const disconnectWebSocket = () => {
+    if (ws) {
+      ws.close();
+      setWs(null);
+      setWsData("");
+      setWsStatus("Disconnected");
+    }
+  };
+
   return (
     <div className="container">
       <div className="card">
@@ -480,9 +547,9 @@ let uartBuffer = "";
           <div>
         {/* Status */}
         <p className={`status ${status === "Connected" ? "connected" : "disconnected"}`}>
-          Status: {status}
+          UART Status: {status}
         </p>
-      
+
         {/* Connect / Disconnect */}
         {!port ? (
           <div className="center">
@@ -498,6 +565,39 @@ let uartBuffer = "";
           </div>
         )}
         </div>
+        </div>
+
+        {/* WebSocket Section */}
+        <div className="send-section">
+          <input
+            type="text"
+            value={wsUrl}
+            onChange={(e) => setWsUrl(e.target.value)}
+            placeholder="WebSocket URL"
+            className="input"
+          />
+          <p className={`status ${wsStatus === "Connected" ? "connected" : "disconnected"}`}>
+            WebSocket Status: {wsStatus}
+          </p>
+          {!ws ? (
+            <button onClick={connectWebSocket} className="btn connect">
+              Connect WebSocket
+            </button>
+          ) : (
+            <button onClick={disconnectWebSocket} className="btn disconnect">
+              Disconnect WebSocket
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setWsData("");
+              setDeviceInfo({ macId: "", fwVersion: "", serialNumber: "", ssid: "" });
+            }}
+            className="btn clear"
+            disabled={!wsData}
+          >
+            Clear WebSocket Data
+          </button>
         </div>
         {/* Send */}
         <div className="send-section">
